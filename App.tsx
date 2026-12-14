@@ -45,9 +45,14 @@ const App: React.FC = () => {
     }
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    if (!window.history.state?.view) {
+      window.history.replaceState({ view: 'login' }, '', '#login');
+    }
+  }, []);
 
-  const updateAccount = useCallback(async (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch) => {
+  const updateAccount = useCallback(async (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch): Promise<boolean> => {
     setIsLoading(true);
     try {
       if (newBank) await addBankOnSheet(newBank);
@@ -55,20 +60,76 @@ const App: React.FC = () => {
 
       const result = await updateAccountOnSheet(updated, type);
       if (result.success) { 
-        await loadData(); 
+        await loadData();
+        return true;
       } else { 
-        alert("Failed to update: " + result.message); 
+        alert("Failed to update: " + result.message);
+        return false;
       }
     } catch (e) { 
-      alert("Error updating record."); 
+      alert("Error updating record.");
+      return false;
     } finally { setIsLoading(false); }
   }, [loadData]);
 
-  const handleLogout = () => {
+  const handleLogin = useCallback((u: User) => {
+    setState(p => ({ ...p, currentUser: u }));
+    setCurrentPage('dashboard');
+    window.history.replaceState({ view: 'portal', page: 'dashboard', guard: true }, '', '#dashboard');
+    window.history.pushState({ view: 'portal', page: 'dashboard' }, '', '#dashboard');
+  }, []);
+
+  const handleNavigate = useCallback((page: string) => {
+    if (page === currentPage) {
+      if (window.history.state?.detailId) {
+        window.history.back();
+      }
+      return;
+    }
+    setCurrentPage(page);
+    window.history.pushState({ view: 'portal', page }, '', `#${page}`);
+  }, [currentPage]);
+
+  const handleEnterBLOApp = useCallback(() => {
+    setIsMobileMode(true);
+    window.history.pushState({ view: 'blo', authStep: 'login' }, '', '#blo-login');
+  }, []);
+
+  const handleLogout = useCallback(() => {
     setState(p => ({ ...p, currentUser: null, currentBLO: null }));
     setIsMobileMode(false);
     setCurrentPage('dashboard');
-  };
+    window.history.replaceState({ view: 'login' }, '', '#login');
+  }, []);
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const histState = event.state;
+      setIsSidebarOpen(false);
+
+      if (!histState) return;
+
+      if (histState.view === 'login') {
+        setIsMobileMode(false);
+        return;
+      }
+
+      if (histState.view === 'blo') {
+        setIsMobileMode(true);
+        return;
+      }
+
+      if (histState.view === 'portal' && state.currentUser) {
+        setIsMobileMode(false);
+        if (histState.page) {
+          setCurrentPage(histState.page);
+        }
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [state.currentUser]);
 
   if (!isInitialized) return <div className="min-vh-100 d-flex align-items-center justify-content-center bg-light">
     <div className="text-center"><div className="spinner-border text-primary mb-3"></div><div>Syncing Cloud Database...</div></div>
@@ -89,8 +150,8 @@ const App: React.FC = () => {
   if (!state.currentUser) {
     return <Login 
       users={state.users} 
-      onLogin={u => { setState(p => ({...p, currentUser: u})); setCurrentPage('dashboard'); }}
-      onEnterBLOApp={() => setIsMobileMode(true)}
+      onLogin={handleLogin}
+      onEnterBLOApp={handleEnterBLOApp}
     />;
   }
 
@@ -98,12 +159,12 @@ const App: React.FC = () => {
     if (currentPage.startsWith('entry-')) {
       const type = currentPage.split('-')[1] as AccountCategory;
       const data = type === 'blo' ? state.accounts : type === 'avihit' ? state.avihitAccounts : state.supervisorAccounts;
-      return <AccountEntry type={type} accounts={data} user={state.currentUser!} banks={state.banks} branches={state.branches} departments={state.departments} designations={state.designations} onUpdate={updateAccount} />;
+      return <AccountEntry key={type} type={type} accounts={data} user={state.currentUser!} banks={state.banks} branches={state.branches} departments={state.departments} designations={state.designations} onUpdate={updateAccount} />;
     }
     if (currentPage.startsWith('verification-')) {
       const type = currentPage.split('-')[1] as AccountCategory;
       const data = type === 'blo' ? state.accounts : type === 'avihit' ? state.avihitAccounts : state.supervisorAccounts;
-      return <Verification type={type} accounts={data} user={state.currentUser!} banks={state.banks} branches={state.branches} departments={state.departments} designations={state.designations} onVerify={async (id, v, t) => {
+      return <Verification key={type} type={type} accounts={data} user={state.currentUser!} banks={state.banks} branches={state.branches} departments={state.departments} designations={state.designations} onVerify={async (id, v, t) => {
         setIsLoading(true);
         const success = await updateVerificationOnSheet(id, v, t);
         if (success) await loadData();
@@ -115,6 +176,7 @@ const App: React.FC = () => {
       const data = type === 'blo' ? state.accounts : type === 'avihit' ? state.avihitAccounts : state.supervisorAccounts;
       return (
         <Reports 
+          key={type}
           type={type} 
           accounts={data} 
           bloAccounts={state.accounts}
@@ -137,7 +199,7 @@ const App: React.FC = () => {
   return (
     <div className="app-container">
       {isLoading && <div className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center bg-white bg-opacity-75 z-3"><div className="spinner-border text-primary"></div></div>}
-      <Sidebar user={state.currentUser!} currentPage={currentPage} onNavigate={setCurrentPage} isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} onLogout={handleLogout} />
+      <Sidebar user={state.currentUser!} currentPage={currentPage} onNavigate={handleNavigate} isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} onLogout={handleLogout} />
       <div className="main-content">
         <div className="d-lg-none bg-white p-3 mb-4 d-flex justify-content-between"><h5>ACCOUNT PORTAL</h5><button className="btn btn-light" onClick={() => setIsSidebarOpen(true)}><i className="bi bi-list"></i></button></div>
         {renderContent()}

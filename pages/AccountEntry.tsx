@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { BLOAccount, User, UserType, Bank, BankBranch, Department, Designation, AccountCategory } from '../types';
 import { searchIFSC } from '../services/ifscService';
+import { readAndCompressPassbookFile } from '../services/dataService';
 
 interface AccountEntryProps {
   user: User;
@@ -9,7 +10,7 @@ interface AccountEntryProps {
   branches: BankBranch[];
   departments: Department[];
   designations: Designation[];
-  onUpdate: (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch) => void;
+  onUpdate: (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch) => Promise<boolean>;
   type: AccountCategory;
 }
 
@@ -22,6 +23,7 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
   
   const [filterTehsil, setFilterTehsil] = useState('');
   const [filterAC, setFilterAC] = useState('');
+  const [filterPart, setFilterPart] = useState('');
   
   const [searchFeedback, setSearchFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'none', message: string }>({ type: 'none', message: '' });
   const [stagedBank, setStagedBank] = useState<Bank | null>(null);
@@ -53,9 +55,18 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
       if (filterTehsil) list = list.filter(a => a.Tehsil === filterTehsil);
       if (filterAC) list = list.filter(a => a.AC_Name === filterAC);
     }
+
+    const partQuery = filterPart.trim().toLowerCase().replace(/^[ps]-/i, '');
+    if (partQuery) {
+      list = list.filter(a => {
+        const raw = String(type === 'supervisor' ? (a.Sector_No || '') : (a.Part_No || '')).trim().toLowerCase();
+        const padded = formatId(raw).toLowerCase();
+        return raw.includes(partQuery) || padded.includes(partQuery);
+      });
+    }
     
     return list;
-  }, [accounts, user, isAdmin, filterTehsil, filterAC]);
+  }, [accounts, user, isAdmin, filterTehsil, filterAC, filterPart, type]);
 
   const getEntityLabel = (obj: any, preferredKeys: string[]): string => {
     if (!obj) return '---';
@@ -77,13 +88,11 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
     return getEntityLabel(desg, ['Desg_Name', 'Designation', 'Name']);
   };
 
-  const handleEdit = (blo: BLOAccount) => {
-    // Critical Fix: Ensure Gender has a valid initial value if empty in sheet
+  const openEditorState = (blo: BLOAccount) => {
     const normalizedGender = (blo.Gender === 'Male' || blo.Gender === 'Female' || blo.Gender === 'Other') 
       ? blo.Gender 
       : 'Male';
     
-    // Critical Fix: Ensure BLO_Name is prioritized if aliased key was used
     const normalizedName = blo.BLO_Name || '';
 
     setSelectedBLO(blo);
@@ -98,6 +107,41 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
     setStagedBranch(null);
     lastSearchedRef.current = blo.IFSC_Code || '';
   };
+
+  const handleEdit = (blo: BLOAccount) => {
+    openEditorState(blo);
+    window.history.pushState(
+      { view: 'portal', page: `entry-${type}`, detailId: blo.BLO_ID },
+      '',
+      `#entry-${type}/${blo.BLO_ID}`
+    );
+  };
+
+  const closeEditor = () => {
+    setSelectedBLO(null);
+    setEditForm(null);
+    if (window.history.state?.detailId) {
+      window.history.back();
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const histState = event.state;
+      if (histState?.page === `entry-${type}` && histState?.detailId) {
+        const match = accounts.find(a => String(a.BLO_ID) === String(histState.detailId));
+        if (match) {
+          openEditorState(match);
+          return;
+        }
+      }
+      setSelectedBLO(null);
+      setEditForm(null);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [accounts, type]);
 
   const triggerIFSCSearch = async (ifscCode: string) => {
     if (!ifscCode || ifscCode.length !== 11) {
@@ -197,19 +241,16 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
     }
   }, [editForm?.IFSC_Code]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && editForm) {
-      if (file.size > MAX_FILE_SIZE) {
-        alert("Upload Failed: This file exceeds the 4 MB restriction. Please upload a smaller document.");
+      try {
+        const compressedDataUrl = await readAndCompressPassbookFile(file, MAX_FILE_SIZE);
+        setEditForm(prev => prev ? { ...prev, Account_Passbook_Doc: compressedDataUrl } : null);
+      } catch (err: any) {
+        alert(err?.message || "Failed to process selected file.");
         e.target.value = ''; // Clear input
-        return;
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setEditForm({ ...editForm, Account_Passbook_Doc: reader.result as string });
-      };
-      reader.readAsDataURL(file);
     }
   };
 
@@ -223,16 +264,17 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editForm) {
       if (!editForm.Account_Number || !editForm.IFSC_Code || !editForm.Account_Passbook_Doc) {
         alert("Account Number, IFSC Code, and Passbook Document are mandatory.");
         return;
       }
-      onUpdate(editForm, type, stagedBank || undefined, stagedBranch || undefined);
-      setSelectedBLO(null);
-      setEditForm(null);
+      const success = await onUpdate(editForm, type, stagedBank || undefined, stagedBranch || undefined);
+      if (success) {
+        closeEditor();
+      }
     }
   };
 
@@ -266,7 +308,7 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
               <i className="bi bi-bank2 me-3 fs-4"></i>
               Manage {typeLabels[type]} Account: {selectedBLO.BLO_Name}
             </h5>
-            <button onClick={() => setSelectedBLO(null)} className="btn-close btn-close-white"></button>
+            <button onClick={closeEditor} className="btn-close btn-close-white"></button>
           </div>
           <div className="card-body p-4 bg-light-subtle">
             <form onSubmit={handleSubmit}>
@@ -425,7 +467,7 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
               </div>
 
               <div className="mt-5 pt-4 border-top d-flex gap-3 justify-content-end">
-                <button type="button" onClick={() => setSelectedBLO(null)} className="btn btn-outline-secondary px-4">Cancel</button>
+                <button type="button" onClick={closeEditor} className="btn btn-outline-secondary px-4">Cancel</button>
                 <button type="submit" disabled={isLocked} className="btn btn-primary btn-lg px-5 shadow-sm fw-bold">Update Account</button>
               </div>
             </form>
@@ -445,25 +487,48 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
         <span className="badge bg-primary px-3 py-2">{filteredAccounts.length} Total</span>
       </div>
 
-      {isAdmin && (
-        <div className="card border-0 shadow-sm bg-white p-3 mb-4">
-          <div className="row g-3 align-items-center">
-            <div className="col-md-3">
-              <select className="form-select form-select-sm" value={filterTehsil} onChange={e => setFilterTehsil(e.target.value)}>
-                <option value="">All Tehsils</option>
-                {uniqueTehsils.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
+      <div className="card border-0 shadow-sm bg-white p-3 mb-4">
+        <div className="row g-3 align-items-center">
+          {isAdmin && (
+            <>
+              <div className="col-md-3">
+                <select className="form-select form-select-sm" value={filterTehsil} onChange={e => setFilterTehsil(e.target.value)}>
+                  <option value="">All Tehsils</option>
+                  {uniqueTehsils.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
+              <div className="col-md-3">
+                <select className="form-select form-select-sm" value={filterAC} onChange={e => setFilterAC(e.target.value)}>
+                  <option value="">All Assemblies</option>
+                  {uniqueACs.map(ac => <option key={ac} value={ac}>{ac}</option>)}
+                </select>
+              </div>
+            </>
+          )}
+          <div className="col-md-3">
+            <div className="input-group input-group-sm">
+              <span className="input-group-text bg-light"><i className="bi bi-search"></i></span>
+              <input
+                type="text"
+                className="form-control"
+                placeholder={type === 'supervisor' ? 'Filter by Sector No...' : 'Filter by Part No...'}
+                value={filterPart}
+                onChange={e => setFilterPart(e.target.value)}
+              />
             </div>
-            <div className="col-md-3">
-              <select className="form-select form-select-sm" value={filterAC} onChange={e => setFilterAC(e.target.value)}>
-                <option value="">All Assemblies</option>
-                {uniqueACs.map(ac => <option key={ac} value={ac}>{ac}</option>)}
-              </select>
-            </div>
-            <div className="col-auto ms-auto"><button className="btn btn-link btn-sm extra-small fw-bold" onClick={() => { setFilterTehsil(''); setFilterAC(''); }}>Reset</button></div>
           </div>
+          {(filterTehsil || filterAC || filterPart) && (
+            <div className="col-auto ms-auto">
+              <button
+                className="btn btn-link btn-sm extra-small fw-bold"
+                onClick={() => { setFilterTehsil(''); setFilterAC(''); setFilterPart(''); }}
+              >
+                Reset
+              </button>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       <div className="card border-0 shadow-sm overflow-hidden">
         <div className="table-responsive">
@@ -503,6 +568,13 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
                   </td>
                 </tr>
               ))}
+              {filteredAccounts.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="text-center py-4 text-muted small">
+                    No matching records found.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

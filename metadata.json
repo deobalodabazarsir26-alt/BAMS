@@ -1,5 +1,5 @@
 {
-  "name": "Account Management System",
+  "name": "BAMS - BLO Account Management System",
   "description": "A comprehensive system for managing Election Officials bank accounts, featuring role-based access, IFSC search integration via Gemini, and a robust verification module for administrators and tehsil users.",
   "requestFramePermissions": [
     "camera",

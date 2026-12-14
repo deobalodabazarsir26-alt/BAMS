@@ -36,8 +36,12 @@ function doPost(e) {
   try {
     const params = JSON.parse(e.postData.contents);
     const action = params.action;
-    const payload = params.payload;
+    const payload = params.payload || {};
     
+    if (action === 'ping') {
+      return createSafeResponse({ success: true, version: '2026-12-13-v2' });
+    }
+
     let result = { success: false };
     
     // Robust ID lookup
@@ -198,18 +202,24 @@ function updateRecord(sheetName, idColumnName, idValue, updateObj) {
                if (sheetName.toLowerCase().includes('avihit')) prefix = 'Avihit';
                if (sheetName.toLowerCase().includes('supervisor')) prefix = 'Supervisor';
                
-               const acNo = updateObj['AC_No'] || getSheetValue(data[i], headers, 'AC_No') || 'NA';
-               const partNo = updateObj['Part_No'] || updateObj['Sector_No'] || getSheetValue(data[i], headers, 'Part_No') || getSheetValue(data[i], headers, 'Sector_No') || 'NA';
-               const mobile = updateObj['Mobile'] || getSheetValue(data[i], headers, 'Mobile') || 'NA';
+               const acNo = String(updateObj['AC_No'] || getSheetValue(data[i], headers, 'AC_No') || 'NA').trim();
+               const partNo = String(updateObj['Part_No'] || updateObj['Sector_No'] || getSheetValue(data[i], headers, 'Part_No') || getSheetValue(data[i], headers, 'Sector_No') || 'NA').trim();
+               const mobile = String(updateObj['Mobile'] || getSheetValue(data[i], headers, 'Mobile') || 'NA').trim();
                
                const newFileName = prefix + "_" + acNo + "_" + partNo + "_" + mobile;
                const searchPrefix = prefix + "_" + acNo + "_" + partNo + "_";
                const folderName = prefix + "_Accounts";
                const oldUrl = data[i][colIndex];
-               val = uploadBase64ToDrive(val, newFileName, folderName, oldUrl, searchPrefix) || val;
+               const uploadResult = uploadBase64ToDrive(val, newFileName, folderName, oldUrl, searchPrefix);
+               if (!uploadResult || !uploadResult.success) {
+                 return { success: false, message: (uploadResult && uploadResult.error) ? uploadResult.error : 'Failed to upload file to Google Drive.' };
+               }
+               val = uploadResult.url;
             }
             
-            sheet.getRange(i + 1, colIndex + 1).setValue(val);
+            if (key === 'Account_Number' || String(data[i][colIndex]) !== String(val)) {
+              sheet.getRange(i + 1, colIndex + 1).setValue(val);
+            }
           }
         }
         return { success: true };
@@ -223,58 +233,66 @@ function updateRecord(sheetName, idColumnName, idValue, updateObj) {
 
 function uploadBase64ToDrive(base64Data, fileName, subfolderName, oldUrl, searchPrefix) {
   try {
-    // 1. Cleanup old file specifically referenced in the record (if updating)
-    if (oldUrl && String(oldUrl).includes('drive.google.com')) {
-       try {
-         const oldFileIdMatch = String(oldUrl).match(/[-\w]{25,}/);
-         if (oldFileIdMatch) {
-            const oldFile = DriveApp.getFileById(oldFileIdMatch[0]);
-            oldFile.setTrashed(true);
-         }
-       } catch (e) {
-         // Ignore if old file not found or already deleted
-       }
+    const parts = String(base64Data || '').split(',');
+    if (parts.length < 2) {
+      return { success: false, error: 'Invalid file data format.' };
     }
-
-    const parts = base64Data.split(',');
-    if (parts.length < 2) return null;
-    const mimeType = parts[0].match(/:(.*?);/)[1];
-    const decodedData = Utilities.base64Decode(parts[1].replace(/\s/g, ''));
+    const mimeMatch = parts[0].match(/^data:([^;]+)/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const rawBase64 = /\s/.test(parts[1]) ? parts[1].replace(/\s/g, '') : parts[1];
+    const decodedData = Utilities.base64Decode(rawBase64);
     const blob = Utilities.newBlob(decodedData, mimeType, fileName);
     
-    let parentFolder = DriveApp.getFolderById(TARGET_FOLDER_ID);
-    let targetFolder = parentFolder;
-    
-    if (subfolderName) {
-      targetFolder = getOrCreateSubfolder(parentFolder, subfolderName);
+    const parentFolder = DriveApp.getFolderById(TARGET_FOLDER_ID);
+    const targetFolder = subfolderName ? getOrCreateSubfolder(parentFolder, subfolderName) : parentFolder;
+
+    // 1. Create the new file first so existing document isn't lost if upload fails
+    const newFile = targetFolder.createFile(blob);
+    const newFileId = newFile.getId();
+    try {
+      newFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (shareErr) {}
+
+    // 2. Cleanup old file specifically referenced in the record (if different from new file)
+    if (oldUrl && String(oldUrl).includes('drive.google.com')) {
+      try {
+        const oldFileIdMatch = String(oldUrl).match(/[-\w]{25,}/);
+        if (oldFileIdMatch && oldFileIdMatch[0] !== newFileId) {
+          DriveApp.getFileById(oldFileIdMatch[0]).setTrashed(true);
+        }
+      } catch (e) {}
     }
 
-    // 2. Prevent Duplicate Files based on AC_No and Part_No
-    // If searchPrefix is provided (e.g., "BLO_123_45_"), find and delete all files matching it
-    if (searchPrefix) {
-      const files = targetFolder.getFiles();
-      while (files.hasNext()) {
-        const file = files.next();
-        if (file.getName().startsWith(searchPrefix)) {
-          try {
-            file.setTrashed(true);
-          } catch(e) {}
+    // 3. Prevent Duplicate Files based on AC_No and Part_No using indexed Drive search (fast!)
+    try {
+      if (searchPrefix) {
+        const escapedPrefix = String(searchPrefix).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const files = targetFolder.searchFiles("title contains '" + escapedPrefix + "' and trashed = false");
+        while (files.hasNext()) {
+          const existing = files.next();
+          if (existing.getId() !== newFileId && existing.getName().startsWith(searchPrefix)) {
+            try {
+              existing.setTrashed(true);
+            } catch (e) {}
+          }
+        }
+      } else {
+        const existingFiles = targetFolder.getFilesByName(fileName);
+        while (existingFiles.hasNext()) {
+          const existing = existingFiles.next();
+          if (existing.getId() !== newFileId) {
+            try {
+              existing.setTrashed(true);
+            } catch (e) {}
+          }
         }
       }
-    } else {
-      // Fallback: Delete just by exact name if no prefix logic provided
-      const existingFiles = targetFolder.getFilesByName(fileName);
-      while (existingFiles.hasNext()) {
-        try {
-          existingFiles.next().setTrashed(true);
-        } catch (e) {}
-      }
-    }
+    } catch (cleanupErr) {}
 
-    const file = targetFolder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    return file.getUrl();
-  } catch (e) { return null; }
+    return { success: true, url: newFile.getUrl() };
+  } catch (e) {
+    return { success: false, error: e.toString() };
+  }
 }
 
 function getOrCreateSubfolder(parent, folderName) {
@@ -283,7 +301,9 @@ function getOrCreateSubfolder(parent, folderName) {
     return folders.next();
   } else {
     const newFolder = parent.createFolder(folderName);
-    newFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    try {
+      newFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (e) {}
     return newFolder;
   }
 }
@@ -302,14 +322,18 @@ function addRecord(sheetName, recordObj) {
       if (sheetName.toLowerCase().includes('avihit')) prefix = 'Avihit';
       if (sheetName.toLowerCase().includes('supervisor')) prefix = 'Supervisor';
       
-      const acNo = recordObj['AC_No'] || 'NA';
-      const partNo = recordObj['Part_No'] || recordObj['Sector_No'] || 'NA';
-      const mobile = recordObj['Mobile'] || 'NA';
+      const acNo = String(recordObj['AC_No'] || 'NA').trim();
+      const partNo = String(recordObj['Part_No'] || recordObj['Sector_No'] || 'NA').trim();
+      const mobile = String(recordObj['Mobile'] || 'NA').trim();
       
       const fileName = prefix + "_" + acNo + "_" + partNo + "_" + mobile;
       const searchPrefix = prefix + "_" + acNo + "_" + partNo + "_";
       const folderName = prefix + "_Accounts";
-      recordObj['Account_Passbook_Doc'] = uploadBase64ToDrive(recordObj['Account_Passbook_Doc'], fileName, folderName, null, searchPrefix) || recordObj['Account_Passbook_Doc'];
+      const uploadResult = uploadBase64ToDrive(recordObj['Account_Passbook_Doc'], fileName, folderName, null, searchPrefix);
+      if (!uploadResult || !uploadResult.success) {
+        return { success: false, error: (uploadResult && uploadResult.error) ? uploadResult.error : 'Failed to upload file to Google Drive.' };
+      }
+      recordObj['Account_Passbook_Doc'] = uploadResult.url;
     }
 
     for (let key in recordObj) {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BLOAccount, Bank, BankBranch, Department, Designation, AccountCategory } from '../types';
 import { searchIFSC } from '../services/ifscService';
+import { readAndCompressPassbookFile } from '../services/dataService';
 
 interface BLOAppProps {
   accounts: BLOAccount[];
@@ -8,7 +9,7 @@ interface BLOAppProps {
   branches: BankBranch[];
   departments: Department[];
   designations: Designation[];
-  onUpdateAccount: (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch) => Promise<void>;
+  onUpdateAccount: (updated: BLOAccount, type: AccountCategory, newBank?: Bank, newBranch?: BankBranch) => Promise<boolean>;
   onLogout: () => void;
 }
 
@@ -43,6 +44,29 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
     }
   }, [editForm?.IFSC_Code]);
 
+  const navigateAuthStep = (step: 'login' | 'change-pin' | 'dashboard' | 'edit') => {
+    setAuthStep(step);
+    window.history.pushState({ view: 'blo', authStep: step }, '', `#blo-${step}`);
+  };
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const histState = event.state;
+      if (histState?.view === 'blo' && histState?.authStep) {
+        const targetStep = histState.authStep as 'login' | 'change-pin' | 'dashboard' | 'edit';
+        if (targetStep === 'login') {
+          setCurrentBLO(null);
+          setAuthStep('login');
+        } else if (currentBLO) {
+          setAuthStep(targetStep);
+        }
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentBLO]);
+
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -66,9 +90,9 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
       setEditForm(finalBlo);
       
       if (storedPin === '123456' && blo.PIN_Changed !== 'yes') {
-        setAuthStep('change-pin');
+        navigateAuthStep('change-pin');
       } else {
-        setAuthStep('dashboard');
+        navigateAuthStep('dashboard');
       }
     } else {
       setError('Invalid Security PIN.');
@@ -90,11 +114,13 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
       setIsProcessing(true);
       try {
         const updated = { ...currentBLO, Secret_PIN: pin, PIN_Changed: 'yes' as const };
-        await onUpdateAccount(updated, 'blo');
-        setCurrentBLO(updated);
-        setEditForm(updated); 
-        setAuthStep('dashboard');
-        alert('PIN updated successfully. Welcome!');
+        const success = await onUpdateAccount(updated, 'blo');
+        if (success) {
+          setCurrentBLO(updated);
+          setEditForm(updated); 
+          navigateAuthStep('dashboard');
+          alert('PIN updated successfully. Welcome!');
+        }
       } catch (err) {
         setError('Failed to update PIN. Please try again.');
       } finally {
@@ -184,19 +210,16 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
     setIsSearching(false);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && editForm) {
-      if (file.size > MAX_FILE_SIZE) {
-        alert("Upload Failed: This file exceeds the 4 MB restriction. Please upload a smaller document.");
+      try {
+        const compressedDataUrl = await readAndCompressPassbookFile(file, MAX_FILE_SIZE);
+        setEditForm(prev => prev ? { ...prev, Account_Passbook_Doc: compressedDataUrl } : null);
+      } catch (err: any) {
+        alert(err?.message || "Failed to process selected file.");
         e.target.value = '';
-        return;
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setEditForm({ ...editForm, Account_Passbook_Doc: reader.result as string });
-      };
-      reader.readAsDataURL(file);
     }
   };
 
@@ -233,13 +256,17 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
         PIN_Changed: currentBLO.PIN_Changed 
       };
       
-      await onUpdateAccount(finalPayload, 'blo', stagedBank || undefined, stagedBranch || undefined);
-      
-      setCurrentBLO(finalPayload);
-      setEditForm(finalPayload);
-      
-      setAuthStep('dashboard');
-      alert('Bank account updated successfully!');
+      const success = await onUpdateAccount(finalPayload, 'blo', stagedBank || undefined, stagedBranch || undefined);
+      if (success) {
+        setCurrentBLO(finalPayload);
+        setEditForm(finalPayload);
+        if (window.history.state?.authStep === 'edit') {
+          window.history.back();
+        } else {
+          setAuthStep('dashboard');
+        }
+        alert('Bank account updated successfully!');
+      }
     } catch (err) {
       alert('Error saving record. Please try again.');
     } finally {
@@ -450,7 +477,7 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
             </div>
 
             <div className="mt-5 text-center">
-              <button onClick={() => setAuthStep('edit')} className="btn btn-primary btn-lg rounded-pill px-5 shadow-lg fw-bold">
+              <button onClick={() => navigateAuthStep('edit')} className="btn btn-primary btn-lg rounded-pill px-5 shadow-lg fw-bold">
                 <i className={`bi bi-${isVerified ? 'eye' : 'pencil-square'} me-2`}></i>
                 {isVerified ? 'VIEW ACCOUNT' : (currentBLO?.Account_Number ? 'UPDATE ACCOUNT' : 'ADD ACCOUNT')}
               </button>
@@ -514,7 +541,13 @@ const BLOApp: React.FC<BLOAppProps> = ({ accounts, banks, branches, departments,
             </div>
 
             <div className="fixed-bottom p-3 bg-white border-top shadow-lg d-flex gap-2">
-              <button onClick={() => setAuthStep('dashboard')} className={`btn btn-outline-secondary ${isVerified ? 'w-100' : 'flex-grow-1'} rounded-3 py-3 fw-bold`}>
+              <button onClick={() => {
+                if (window.history.state?.authStep === 'edit') {
+                  window.history.back();
+                } else {
+                  setAuthStep('dashboard');
+                }
+              }} className={`btn btn-outline-secondary ${isVerified ? 'w-100' : 'flex-grow-1'} rounded-3 py-3 fw-bold`}>
                 {isVerified ? 'BACK TO DASHBOARD' : 'CANCEL'}
               </button>
               {!isVerified && (

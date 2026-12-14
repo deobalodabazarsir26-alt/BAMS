@@ -21,6 +21,7 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
   
   const [filterTehsil, setFilterTehsil] = useState('');
   const [filterAC, setFilterAC] = useState('');
+  const [filterPart, setFilterPart] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'all'>(10);
 
@@ -47,10 +48,20 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
       if (filterTehsil) list = list.filter(a => a.Tehsil === filterTehsil);
       if (filterAC) list = list.filter(a => a.AC_Name === filterAC);
     }
-    return list;
-  }, [accounts, user, isAdmin, filterTehsil, filterAC]);
 
-  const totalPages = pageSize === 'all' ? 1 : Math.ceil(filteredAccounts.length / Number(pageSize));
+    const partQuery = filterPart.trim().toLowerCase().replace(/^[ps]-/i, '');
+    if (partQuery) {
+      list = list.filter(a => {
+        const raw = String(type === 'supervisor' ? (a.Sector_No || '') : (a.Part_No || '')).trim().toLowerCase();
+        const padded = formatId(raw).toLowerCase();
+        return raw.includes(partQuery) || padded.includes(partQuery);
+      });
+    }
+
+    return list;
+  }, [accounts, user, isAdmin, filterTehsil, filterAC, filterPart, type]);
+
+  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredAccounts.length / Number(pageSize)));
   const paginatedAccounts = useMemo(() => {
     if (pageSize === 'all') return filteredAccounts;
     const start = (currentPage - 1) * Number(pageSize);
@@ -60,7 +71,40 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
   const uniqueTehsils = useMemo(() => Array.from(new Set(accounts.map(a => a.Tehsil))).sort(), [accounts]);
   const uniqueACs = useMemo(() => Array.from(new Set(accounts.map(a => a.AC_Name))).sort(), [accounts]);
 
-  useEffect(() => { setCurrentPage(1); }, [filterTehsil, filterAC, pageSize]);
+  useEffect(() => { setCurrentPage(1); }, [filterTehsil, filterAC, filterPart, pageSize]);
+
+  const handleSelectBLO = (blo: BLOAccount) => {
+    setSelectedBLO(blo);
+    window.history.pushState(
+      { view: 'portal', page: `verification-${type}`, detailId: blo.BLO_ID },
+      '',
+      `#verification-${type}/${blo.BLO_ID}`
+    );
+  };
+
+  const handleCloseDetail = () => {
+    setSelectedBLO(null);
+    if (window.history.state?.detailId) {
+      window.history.back();
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const histState = event.state;
+      if (histState?.page === `verification-${type}` && histState?.detailId) {
+        const match = accounts.find(a => String(a.BLO_ID) === String(histState.detailId));
+        if (match) {
+          setSelectedBLO(match);
+          return;
+        }
+      }
+      setSelectedBLO(null);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [accounts, type]);
 
   const handleVerifyToggle = (blo: BLOAccount) => {
     if (blo.Verified === 'yes' && !isAdmin) {
@@ -193,14 +237,37 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
         <div className={`col-12 col-lg-4 ${selectedBLO ? 'd-none d-lg-block' : ''}`}>
           <div className="d-flex flex-column gap-3 mb-3">
             <h3 className="fw-bold mb-0">{typeLabels[type]} Audit</h3>
-            {isAdmin && (
-              <div className="card border-0 shadow-sm bg-white p-3">
-                <div className="row g-2">
-                  <div className="col-6"><select className="form-select form-select-sm" value={filterTehsil} onChange={e => setFilterTehsil(e.target.value)}><option value="">Tehsils</option>{uniqueTehsils.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                  <div className="col-6"><select className="form-select form-select-sm" value={filterAC} onChange={e => setFilterAC(e.target.value)}><option value="">ACs</option>{uniqueACs.map(ac => <option key={ac} value={ac}>{ac}</option>)}</select></div>
+            <div className="card border-0 shadow-sm bg-white p-3">
+              <div className="row g-2">
+                {isAdmin && (
+                  <>
+                    <div className="col-6"><select className="form-select form-select-sm" value={filterTehsil} onChange={e => setFilterTehsil(e.target.value)}><option value="">Tehsils</option>{uniqueTehsils.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
+                    <div className="col-6"><select className="form-select form-select-sm" value={filterAC} onChange={e => setFilterAC(e.target.value)}><option value="">ACs</option>{uniqueACs.map(ac => <option key={ac} value={ac}>{ac}</option>)}</select></div>
+                  </>
+                )}
+                <div className="col-12 d-flex gap-2">
+                  <div className="input-group input-group-sm">
+                    <span className="input-group-text bg-light"><i className="bi bi-search"></i></span>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder={type === 'supervisor' ? 'Filter by Sector No...' : 'Filter by Part No...'}
+                      value={filterPart}
+                      onChange={e => setFilterPart(e.target.value)}
+                    />
+                  </div>
+                  {(filterTehsil || filterAC || filterPart) && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary btn-sm"
+                      onClick={() => { setFilterTehsil(''); setFilterAC(''); setFilterPart(''); }}
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
             <div className="d-flex gap-2">
               <button onClick={handleExportExcel} className="btn btn-success btn-sm flex-grow-1">
                 <i className="bi bi-file-earmark-excel me-2"></i>Export Excel
@@ -214,7 +281,7 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
           <div className="card shadow-sm border-0 overflow-hidden bg-white">
             <div className="list-group list-group-flush" style={{maxHeight: '52vh', overflowY: 'auto'}}>
               {paginatedAccounts.map(blo => (
-                <button key={blo.BLO_ID} onClick={() => setSelectedBLO(blo)} className={`list-group-item list-group-item-action p-3 border-0 border-bottom ${selectedBLO?.BLO_ID === blo.BLO_ID ? 'bg-primary-subtle' : ''}`}>
+                <button key={blo.BLO_ID} onClick={() => handleSelectBLO(blo)} className={`list-group-item list-group-item-action p-3 border-0 border-bottom ${selectedBLO?.BLO_ID === blo.BLO_ID ? 'bg-primary-subtle' : ''}`}>
                   <div className="d-flex justify-content-between">
                     <div>
                       <h6 className="fw-bold mb-0">{blo.BLO_Name}</h6>
@@ -226,6 +293,9 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
                   </div>
                 </button>
               ))}
+              {paginatedAccounts.length === 0 && (
+                <div className="p-4 text-center text-muted small">No matching records found.</div>
+              )}
             </div>
             <div className="card-footer bg-white border-top p-2 d-flex justify-content-between align-items-center">
               <span className="extra-small">Page {currentPage}/{totalPages}</span>
@@ -242,7 +312,7 @@ const Verification: React.FC<VerificationProps> = ({ user, accounts, banks, bran
             <div className="card shadow-lg border-0 h-100 flex-column overflow-hidden bg-white">
               <div className="card-header bg-dark text-white p-3 d-flex justify-content-between align-items-center">
                 <h5 className="mb-0 fw-bold">Audit: {selectedBLO.BLO_Name}</h5>
-                <button onClick={() => setSelectedBLO(null)} className="btn btn-sm btn-outline-light">Close</button>
+                <button onClick={handleCloseDetail} className="btn btn-sm btn-outline-light">Close</button>
               </div>
               <div className="row g-0 flex-grow-1">
                 <div className="col-md-7 bg-dark bg-opacity-10 d-flex flex-column border-end" style={{ minHeight: '500px' }}>{renderDocumentViewer(selectedBLO.Account_Passbook_Doc)}</div>

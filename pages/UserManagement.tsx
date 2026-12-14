@@ -168,8 +168,41 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, users, onU
   const handleEdit = (user: User) => {
     setSelectedUser(user);
     setEditForm({ ...user });
+    window.history.pushState(
+      { view: 'portal', page: 'users', detailId: user.User_ID },
+      '',
+      `#users/${user.User_ID}`
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleCloseUserEdit = () => {
+    setSelectedUser(null);
+    setEditForm(null);
+    if (window.history.state?.detailId) {
+      window.history.back();
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onPopState = (event: PopStateEvent) => {
+      const histState = event.state;
+      if (histState?.page === 'users' && histState?.detailId) {
+        const match = users.find(u => String(u.User_ID) === String(histState.detailId));
+        if (match) {
+          setSelectedUser(match);
+          setEditForm({ ...match });
+          return;
+        }
+      }
+      setSelectedUser(null);
+      setEditForm(null);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isAdmin, users]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,8 +212,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, users, onU
     try {
       await onUpdateUser(editForm);
       if (isAdmin) {
-        setSelectedUser(null);
-        setEditForm(null);
+        handleCloseUserEdit();
       }
       alert('Officer details updated successfully in the system.');
     } catch (err) {
@@ -219,7 +251,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, users, onU
                     editForm={editForm}
                     setEditForm={setEditForm}
                     handleSave={handleSave}
-                    onBack={() => { setSelectedUser(null); setEditForm(null); }}
+                    onBack={handleCloseUserEdit}
                   />
                 </div>
               </div>
