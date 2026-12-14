@@ -14,6 +14,7 @@ const Login: React.FC<LoginProps> = ({ users, onLogin, onEnterBLOApp }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     const user = users.find(u => u.User_Name === username && u.Password === password);
     if (user) {
       onLogin(user);
@@ -23,49 +24,59 @@ const Login: React.FC<LoginProps> = ({ users, onLogin, onEnterBLOApp }) => {
   };
 
   return (
-    <div className="container-fluid min-vh-100 d-flex align-items-center justify-content-center bg-primary bg-gradient p-3">
-      <div className="card shadow-lg border-0 overflow-hidden" style={{ maxWidth: '450px', width: '100%', borderRadius: '1.5rem' }}>
-        <div className="card-body p-4 p-md-5">
-          <div className="text-center mb-5">
-            <div className="bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center rounded-circle mb-3 shadow-sm" style={{ width: '80px', height: '80px' }}>
-              <i className="bi bi-shield-lock text-primary fs-1"></i>
+    <div className="container-fluid min-vh-100 d-flex align-items-center justify-content-center bg-light p-3">
+      <div className="card border shadow-sm w-100 rounded-4" style={{ maxWidth: '390px' }}>
+        <div className="card-body p-4">
+          <div className="text-center mb-4">
+            <h4 className="fw-bold mb-1">Account Portal</h4>
+            <p className="text-muted small mb-0">Sign in to manage account records</p>
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            {error && <div className="alert alert-danger py-2 small text-center mb-3">{error}</div>}
+            <div className="mb-3">
+              <label htmlFor="loginUser" className="form-label small fw-semibold">User ID</label>
+              <input
+                type="text"
+                id="loginUser"
+                className="form-control"
+                placeholder="Enter User ID"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                required
+              />
             </div>
-            <h3 className="fw-bold text-dark">Account Portal Login</h3>
-            <p className="text-muted small">Official Account Management System</p>
-          </div>
-
-          <div className="mb-4">
-            <h6 className="fw-bold text-muted text-uppercase extra-small text-center mb-3">Officer Authentication</h6>
-            <form onSubmit={handleSubmit}>
-              {error && <div className="alert alert-danger py-2 border-0 small text-center mb-4">{error}</div>}
-              <div className="form-floating mb-3">
-                <input type="text" className="form-control border-0 bg-light" id="floatingUser" placeholder="Username" value={username} onChange={e => setUsername(e.target.value)} required />
-                <label htmlFor="floatingUser">User ID</label>
-              </div>
-              <div className="form-floating mb-4">
-                <input type="password" className="form-control border-0 bg-light" id="floatingPass" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} required />
-                <label htmlFor="floatingPass">Password</label>
-              </div>
-              <button type="submit" className="btn btn-primary w-100 py-3 fw-bold shadow-sm mb-4" style={{ borderRadius: '1rem' }}>
-                SIGN IN TO PORTAL
-              </button>
-            </form>
-          </div>
-
-          <div className="mt-2 p-3 bg-info bg-opacity-10 rounded-4 border border-info border-opacity-25 text-center">
-            <p className="extra-small text-info fw-bold mb-1">FOR FIELD BLOs ONLY</p>
-            <p className="small text-muted mb-3">Access your mobile bank entry portal using your registered mobile number.</p>
-            <button onClick={onEnterBLOApp} className="btn btn-info text-white w-100 fw-bold rounded-3 py-2">
-              <i className="bi bi-phone-vibrate me-2"></i>
-              OPEN BLO MOBILE APP
+            <div className="mb-4">
+              <label htmlFor="loginPassword" className="form-label small fw-semibold">Password</label>
+              <input
+                type="password"
+                id="loginPassword"
+                className="form-control"
+                placeholder="Enter Password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary w-100 py-2 fw-semibold">
+              Sign In
             </button>
+          </form>
+
+          <div className="d-flex align-items-center my-3">
+            <hr className="flex-grow-1 m-0" />
+            <span className="px-2 text-muted small">or</span>
+            <hr className="flex-grow-1 m-0" />
           </div>
 
-          <div className="text-center mt-4">
-            <p className="extra-small text-muted mb-0" style={{ fontSize: '0.75rem' }}>
-              District Election Office Balodabazar 2026
-            </p>
-          </div>
+          <button type="button" onClick={onEnterBLOApp} className="btn btn-outline-primary w-100 py-2 fw-semibold">
+            <i className="bi bi-phone me-2"></i>
+            BLO Mobile App
+          </button>
+
+          <p className="text-center text-muted mb-0 mt-4" style={{ fontSize: '0.75rem' }}>
+            District Election Office, Balodabazar
+          </p>
         </div>
       </div>
     </div>

@@ -24,6 +24,8 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
   const [filterTehsil, setFilterTehsil] = useState('');
   const [filterAC, setFilterAC] = useState('');
   const [filterPart, setFilterPart] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number | 'all'>(15);
   
   const [searchFeedback, setSearchFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'none', message: string }>({ type: 'none', message: '' });
   const [stagedBank, setStagedBank] = useState<Bank | null>(null);
@@ -67,6 +69,24 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
     
     return list;
   }, [accounts, user, isAdmin, filterTehsil, filterAC, filterPart, type]);
+
+  const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredAccounts.length / Number(pageSize)));
+
+  const paginatedAccounts = useMemo(() => {
+    if (pageSize === 'all') return filteredAccounts;
+    const start = (currentPage - 1) * Number(pageSize);
+    return filteredAccounts.slice(start, start + Number(pageSize));
+  }, [filteredAccounts, currentPage, pageSize]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterTehsil, filterAC, filterPart, pageSize, type]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
 
   const getEntityLabel = (obj: any, preferredKeys: string[]): string => {
     if (!obj) return '---';
@@ -544,7 +564,7 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
               </tr>
             </thead>
             <tbody>
-              {filteredAccounts.map(blo => (
+              {paginatedAccounts.map(blo => (
                 <tr key={blo.BLO_ID} className={blo.Verified === 'yes' ? 'table-success-subtle' : ''}>
                   <td className="px-4 py-3">
                     <div className="fw-bold">
@@ -568,7 +588,7 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
                   </td>
                 </tr>
               ))}
-              {filteredAccounts.length === 0 && (
+              {paginatedAccounts.length === 0 && (
                 <tr>
                   <td colSpan={6} className="text-center py-4 text-muted small">
                     No matching records found.
@@ -577,6 +597,51 @@ const AccountEntry: React.FC<AccountEntryProps> = ({ user, accounts, banks, bran
               )}
             </tbody>
           </table>
+        </div>
+        <div className="card-footer bg-white border-top px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2 small text-muted">
+            <span>
+              {filteredAccounts.length === 0
+                ? 'Showing 0 of 0'
+                : pageSize === 'all'
+                  ? `Showing 1–${filteredAccounts.length} of ${filteredAccounts.length}`
+                  : `Showing ${(currentPage - 1) * Number(pageSize) + 1}–${Math.min(currentPage * Number(pageSize), filteredAccounts.length)} of ${filteredAccounts.length}`}
+            </span>
+            <select
+              className="form-select form-select-sm w-auto"
+              aria-label="Rows per page"
+              value={pageSize}
+              onChange={e => setPageSize(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+            >
+              <option value={10}>10 / page</option>
+              <option value={15}>15 / page</option>
+              <option value={25}>25 / page</option>
+              <option value={50}>50 / page</option>
+              <option value={100}>100 / page</option>
+              <option value="all">All</option>
+            </select>
+          </div>
+          <div className="d-flex align-items-center gap-2">
+            <span className="small text-muted">Page {currentPage} of {totalPages}</span>
+            <div className="btn-group btn-group-sm">
+              <button
+                type="button"
+                className="btn btn-outline-secondary"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              >
+                Prev
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
