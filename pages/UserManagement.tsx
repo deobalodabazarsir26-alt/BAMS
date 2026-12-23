@@ -4,7 +4,7 @@ import { User, UserType } from '../types';
 interface UserManagementProps {
   currentUser: User;
   users: User[];
-  onUpdateUser: (updatedUser: User) => Promise<void>;
+  onUpdateUser: (updatedUser: User) => Promise<boolean>;
 }
 
 interface UserEditFormProps {
@@ -29,8 +29,8 @@ const UserEditForm: React.FC<UserEditFormProps> = ({
   if (!editForm) return null;
   
   return (
-    <div className="card shadow-lg border-0 mb-4">
-      <div className="card-header bg-primary text-white py-3 border-0">
+    <div className="card shadow-sm overflow-hidden mb-4">
+      <div className="card-header panel-gradient-primary text-white py-3 px-4 border-0 d-flex align-items-center justify-content-between">
         <h5 className="mb-0 fw-bold d-flex align-items-center">
           <i className={`bi ${isSelf ? 'bi-person-circle' : 'bi-person-gear'} me-2`}></i>
           {isSelf ? 'My Official Profile' : `Update System Record: ${editForm.Officer_Name}`}
@@ -207,16 +207,13 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, users, onU
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editForm) return;
-    
+
     setIsSaving(true);
     try {
-      await onUpdateUser(editForm);
-      if (isAdmin) {
+      const success = await onUpdateUser(editForm);
+      if (success && isAdmin) {
         handleCloseUserEdit();
       }
-      alert('Officer details updated successfully in the system.');
-    } catch (err) {
-      alert('Failed to update details. Please check your network connection.');
     } finally {
       setIsSaving(false);
     }
@@ -284,42 +281,59 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, users, onU
                   </div>
                 </div>
 
-                <div className="card border-0 shadow-sm overflow-hidden bg-white">
+                <div className="card overflow-hidden">
                   <div className="table-responsive">
-                    <table className="table table-hover align-middle mb-0">
-                      <thead className="table-dark">
+                    <table className="table modern-table align-middle mb-0">
+                      <thead>
                         <tr>
-                          <th className="py-3 px-4 fw-bold small">OFFICER NAME / DESIGNATION</th>
-                          <th className="py-3 px-4 fw-bold small">PORTAL ID</th>
-                          <th className="py-3 px-4 fw-bold small">CONTACT</th>
-                          <th className="py-3 px-4 fw-bold small">ACCESS TYPE</th>
-                          <th className="py-3 px-4 fw-bold small text-end">ACTIONS</th>
+                          <th className="px-4">Officer / Designation</th>
+                          <th className="px-4">Portal ID</th>
+                          <th className="px-4">Contact</th>
+                          <th className="px-4">Access Type</th>
+                          <th className="px-4 text-end">Action</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredUsers.map(u => (
-                          <tr key={u.User_ID}>
-                            <td className="px-4 py-3">
-                              <div className="fw-bold text-dark">{u.Officer_Name}</div>
-                              <div className="extra-small text-muted fw-semibold">{u.Designation}</div>
-                            </td>
-                            <td className="px-4 py-3 font-monospace small text-primary">{u.User_Name}</td>
-                            <td className="px-4 py-3 small"><i className="bi bi-phone me-1"></i> {u.Mobile}</td>
-                            <td className="px-4 py-3">
-                              <span className={`badge ${u.User_Type === UserType.ADMIN ? 'bg-primary' : 'bg-info'} text-uppercase`} style={{ fontSize: '0.6rem' }}>
-                                {u.User_Type}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-end">
-                              <button 
-                                onClick={() => handleEdit(u)} 
-                                className="btn btn-sm btn-outline-primary px-3 fw-bold border-2"
-                              >
-                                {u.User_ID === currentUser.User_ID ? 'Self Manage' : 'Modify Access'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {filteredUsers.map(u => {
+                          const initials = (u.Officer_Name || 'U').trim().charAt(0).toUpperCase();
+                          return (
+                            <tr key={u.User_ID}>
+                              <td className="px-4">
+                                <div className="d-flex align-items-center gap-3">
+                                  <div
+                                    className={`rounded-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0 ${
+                                      u.User_Type === UserType.ADMIN ? 'bg-primary-subtle text-primary' : 'bg-info-subtle text-info-emphasis'
+                                    }`}
+                                    style={{ width: '36px', height: '36px', fontSize: '0.85rem' }}
+                                  >
+                                    {initials}
+                                  </div>
+                                  <div>
+                                    <div className="fw-semibold text-dark">{u.Officer_Name}</div>
+                                    <div className="extra-small text-muted">{u.Designation}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 font-monospace small text-primary">{u.User_Name}</td>
+                              <td className="px-4 small font-monospace text-secondary"><i className="bi bi-phone me-1"></i>{u.Mobile}</td>
+                              <td className="px-4">
+                                <span className={`badge rounded-pill px-3 py-1 fw-semibold text-uppercase ${
+                                  u.User_Type === UserType.ADMIN ? 'bg-primary-subtle text-primary' : 'bg-info-subtle text-info-emphasis'
+                                }`} style={{ fontSize: '0.65rem' }}>
+                                  {u.User_Type}
+                                </span>
+                              </td>
+                              <td className="px-4 text-end">
+                                <button
+                                  onClick={() => handleEdit(u)}
+                                  className="btn btn-sm btn-outline-primary px-3 fw-semibold"
+                                >
+                                  {u.User_ID === currentUser.User_ID ? 'My Profile' : 'Manage'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

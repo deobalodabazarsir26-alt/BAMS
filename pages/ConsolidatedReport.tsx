@@ -88,101 +88,123 @@ const ConsolidatedReport: React.FC<ConsolidatedReportProps> = ({ user, bloAccoun
     XLSX.writeFile(wb, "Consolidated_Tehsil_Summary.xlsx");
   };
 
+  const bloPct = Math.round((totals.blo.entry / (totals.blo.target || 1)) * 100);
+  const avihitPct = Math.round((totals.avihit.entry / (totals.avihit.target || 1)) * 100);
+  const supPct = Math.round((totals.supervisor.entry / (totals.supervisor.target || 1)) * 100);
+
   return (
-    <div className="container-fluid py-2 pb-5">
-      <div className="card shadow-sm p-4 border-0 mb-4 bg-white d-flex flex-row justify-content-between align-items-center">
+    <div className="container-fluid px-0 py-1 pb-5">
+      <div className="card p-4 mb-4 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
         <div>
-          <h3 className="fw-bold mb-1">Consolidated Tehsil Summary</h3>
+          <h3 className="fw-bold mb-1" style={{ letterSpacing: '-0.02em' }}>Consolidated Tehsil Summary</h3>
           <p className="text-muted small mb-0">Cross-category comparison of Target vs Actual entries.</p>
         </div>
-        <button onClick={handleExportExcel} className="btn btn-success shadow-sm">
-          <i className="bi bi-file-earmark-excel me-2"></i>Export Summary
+        <button onClick={handleExportExcel} className="btn btn-outline-success btn-sm px-3 py-2 fw-semibold align-self-start align-self-sm-center">
+          <i className="bi bi-file-earmark-excel me-1"></i>Export Summary
         </button>
       </div>
 
-      <div className="card border-0 shadow-sm mb-5 bg-white">
+      <div className="row g-3 mb-4">
+        <div className="col-md-4">
+          <div className="card p-4 h-100">
+            <div className="d-flex justify-content-between align-items-center mb-2">
+              <span className="text-muted text-uppercase fw-bold" style={{ fontSize: '0.68rem', letterSpacing: '0.06em' }}>BLO Completion</span>
+              <span className="badge bg-primary-subtle text-primary rounded-pill tabular-nums">{bloPct}%</span>
+            </div>
+            <div className="fw-bold fs-3 text-dark tabular-nums mb-2">{totals.blo.entry} <span className="fs-6 text-muted fw-normal">/ {totals.blo.target}</span></div>
+            <div className="progress rounded-pill bg-secondary bg-opacity-10" style={{ height: '7px' }}>
+              <div className="progress-bar rounded-pill bg-primary" style={{ width: `${bloPct}%` }}></div>
+            </div>
+          </div>
+        </div>
+        <div className="col-md-4">
+          <div className="card p-4 h-100">
+            <div className="d-flex justify-content-between align-items-center mb-2">
+              <span className="text-muted text-uppercase fw-bold" style={{ fontSize: '0.68rem', letterSpacing: '0.06em' }}>Avihit Completion</span>
+              <span className="badge bg-info-subtle text-info-emphasis rounded-pill tabular-nums">{avihitPct}%</span>
+            </div>
+            <div className="fw-bold fs-3 text-dark tabular-nums mb-2">{totals.avihit.entry} <span className="fs-6 text-muted fw-normal">/ {totals.avihit.target}</span></div>
+            <div className="progress rounded-pill bg-secondary bg-opacity-10" style={{ height: '7px' }}>
+              <div className="progress-bar rounded-pill bg-info" style={{ width: `${avihitPct}%` }}></div>
+            </div>
+          </div>
+        </div>
+        <div className="col-md-4">
+          <div className="card p-4 h-100">
+            <div className="d-flex justify-content-between align-items-center mb-2">
+              <span className="text-muted text-uppercase fw-bold" style={{ fontSize: '0.68rem', letterSpacing: '0.06em' }}>Supervisor Completion</span>
+              <span className="badge bg-success-subtle text-success rounded-pill tabular-nums">{supPct}%</span>
+            </div>
+            <div className="fw-bold fs-3 text-dark tabular-nums mb-2">{totals.supervisor.entry} <span className="fs-6 text-muted fw-normal">/ {totals.supervisor.target}</span></div>
+            <div className="progress rounded-pill bg-secondary bg-opacity-10" style={{ height: '7px' }}>
+              <div className="progress-bar rounded-pill bg-success" style={{ width: `${supPct}%` }}></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
         <div className="table-responsive">
-          <table className="table table-bordered align-middle mb-0 text-center">
-            <thead className="table-light">
-              <tr className="extra-small fw-bold">
-                <th rowSpan={2} className="align-middle bg-light text-start ps-4" style={{ width: '15%' }}>TEHSIL NAME</th>
-                <th colSpan={4} className="bg-primary bg-opacity-10 text-primary py-2 border-bottom-0">BLO (PARTS)</th>
-                <th colSpan={4} className="bg-info bg-opacity-10 text-info py-2 border-bottom-0">AVIHIT (PARTS)</th>
-                <th colSpan={4} className="bg-success bg-opacity-10 text-success py-2 border-bottom-0">SUPERVISOR (SECTORS)</th>
+          <table className="table table-bordered align-middle mb-0 text-center tabular-nums">
+            <thead>
+              <tr className="extra-small fw-bold" style={{ letterSpacing: '0.04em' }}>
+                <th rowSpan={2} className="align-middle bg-light text-start ps-4 text-secondary" style={{ minWidth: '160px' }}>TEHSIL NAME</th>
+                <th colSpan={4} className="bg-primary-subtle text-primary py-2 border-bottom-0">BLO (PARTS)</th>
+                <th colSpan={4} className="bg-info-subtle text-info-emphasis py-2 border-bottom-0">AVIHIT (PARTS)</th>
+                <th colSpan={4} className="bg-success-subtle text-success py-2 border-bottom-0">SUPERVISOR (SECTORS)</th>
               </tr>
-              <tr className="extra-small fw-bold" style={{ fontSize: '0.65rem' }}>
-                <th className="bg-primary text-white py-1">Target</th>
-                <th className="bg-primary text-white py-1">Entry</th>
-                <th className="bg-primary text-white py-1">Verf.</th>
-                <th className="bg-primary text-white py-1">Rem.</th>
-                <th className="bg-info text-white py-1">Target</th>
-                <th className="bg-info text-white py-1">Entry</th>
-                <th className="bg-info text-white py-1">Verf.</th>
-                <th className="bg-info text-white py-1">Rem.</th>
-                <th className="bg-success text-white py-1">Target</th>
-                <th className="bg-success text-white py-1">Entry</th>
-                <th className="bg-success text-white py-1">Verf.</th>
-                <th className="bg-success text-white py-1">Rem.</th>
+              <tr className="extra-small fw-semibold" style={{ fontSize: '0.68rem' }}>
+                <th className="bg-primary text-white py-2">Target</th>
+                <th className="bg-primary text-white py-2">Entry</th>
+                <th className="bg-primary text-white py-2">Verf.</th>
+                <th className="bg-primary text-white py-2">Rem.</th>
+                <th className="bg-info text-white py-2">Target</th>
+                <th className="bg-info text-white py-2">Entry</th>
+                <th className="bg-info text-white py-2">Verf.</th>
+                <th className="bg-info text-white py-2">Rem.</th>
+                <th className="bg-success text-white py-2">Target</th>
+                <th className="bg-success text-white py-2">Entry</th>
+                <th className="bg-success text-white py-2">Verf.</th>
+                <th className="bg-success text-white py-2">Rem.</th>
               </tr>
             </thead>
             <tbody className="small">
               {tehsilSummary.map(row => (
                 <tr key={row.tehsil}>
-                  <td className="text-start ps-4 fw-bold">{row.tehsil}</td>
-                  <td className="bg-primary bg-opacity-10">{row.blo.target}</td>
-                  <td className="bg-primary bg-opacity-10">{row.blo.entry}</td>
-                  <td className="bg-primary bg-opacity-10 text-success">{row.blo.verified}</td>
-                  <td className={`bg-primary bg-opacity-10 fw-bold ${row.blo.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.blo.remaining}</td>
-                  <td className="bg-info bg-opacity-10">{row.avihit.target}</td>
-                  <td className="bg-info bg-opacity-10">{row.avihit.entry}</td>
-                  <td className="bg-info bg-opacity-10 text-success">{row.avihit.verified}</td>
-                  <td className={`bg-info bg-opacity-10 fw-bold ${row.avihit.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.avihit.remaining}</td>
-                  <td className="bg-success bg-opacity-10">{row.supervisor.target}</td>
-                  <td className="bg-success bg-opacity-10">{row.supervisor.entry}</td>
-                  <td className="bg-success bg-opacity-10 text-success">{row.supervisor.verified}</td>
-                  <td className={`bg-success bg-opacity-10 fw-bold ${row.supervisor.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.supervisor.remaining}</td>
+                  <td className="text-start ps-4 fw-semibold text-dark">{row.tehsil}</td>
+                  <td>{row.blo.target}</td>
+                  <td>{row.blo.entry}</td>
+                  <td className="text-success fw-medium">{row.blo.verified}</td>
+                  <td className={`fw-bold ${row.blo.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.blo.remaining}</td>
+                  <td>{row.avihit.target}</td>
+                  <td>{row.avihit.entry}</td>
+                  <td className="text-success fw-medium">{row.avihit.verified}</td>
+                  <td className={`fw-bold ${row.avihit.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.avihit.remaining}</td>
+                  <td>{row.supervisor.target}</td>
+                  <td>{row.supervisor.entry}</td>
+                  <td className="text-success fw-medium">{row.supervisor.verified}</td>
+                  <td className={`fw-bold ${row.supervisor.remaining > 0 ? 'text-danger' : 'text-success'}`}>{row.supervisor.remaining}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot className="table-dark">
-              <tr className="fw-bold">
-                <td className="text-start ps-4">GRAND TOTAL</td>
-                <td>{totals.blo.target}</td>
-                <td>{totals.blo.entry}</td>
-                <td className="text-success">{totals.blo.verified}</td>
-                <td className="text-warning">{totals.blo.remaining}</td>
-                <td>{totals.avihit.target}</td>
-                <td>{totals.avihit.entry}</td>
-                <td className="text-success">{totals.avihit.verified}</td>
-                <td className="text-warning">{totals.avihit.remaining}</td>
-                <td>{totals.supervisor.target}</td>
-                <td>{totals.supervisor.entry}</td>
-                <td className="text-success">{totals.supervisor.verified}</td>
-                <td className="text-warning">{totals.supervisor.remaining}</td>
+            <tfoot style={{ backgroundColor: '#0f172a' }} className="text-white">
+              <tr className="fw-bold small">
+                <td className="text-start ps-4 py-3">GRAND TOTAL</td>
+                <td className="py-3">{totals.blo.target}</td>
+                <td className="py-3">{totals.blo.entry}</td>
+                <td className="py-3 text-success-subtle" style={{ color: '#6ee7b7' }}>{totals.blo.verified}</td>
+                <td className="py-3" style={{ color: '#fcd34d' }}>{totals.blo.remaining}</td>
+                <td className="py-3">{totals.avihit.target}</td>
+                <td className="py-3">{totals.avihit.entry}</td>
+                <td className="py-3" style={{ color: '#6ee7b7' }}>{totals.avihit.verified}</td>
+                <td className="py-3" style={{ color: '#fcd34d' }}>{totals.avihit.remaining}</td>
+                <td className="py-3">{totals.supervisor.target}</td>
+                <td className="py-3">{totals.supervisor.entry}</td>
+                <td className="py-3" style={{ color: '#6ee7b7' }}>{totals.supervisor.verified}</td>
+                <td className="py-3" style={{ color: '#fcd34d' }}>{totals.supervisor.remaining}</td>
               </tr>
             </tfoot>
           </table>
-        </div>
-      </div>
-
-      <div className="row g-4">
-        <div className="col-md-4">
-          <div className="card p-4 border-0 shadow-sm bg-white text-center">
-            <h1 className="fw-bold text-primary mb-0">{Math.round((totals.blo.entry / (totals.blo.target || 1)) * 100)}%</h1>
-            <div className="extra-small fw-bold text-muted">BLO COMPLETION</div>
-          </div>
-        </div>
-        <div className="col-md-4">
-          <div className="card p-4 border-0 shadow-sm bg-white text-center">
-            <h1 className="fw-bold text-info mb-0">{Math.round((totals.avihit.entry / (totals.avihit.target || 1)) * 100)}%</h1>
-            <div className="extra-small fw-bold text-muted">AVIHIT COMPLETION</div>
-          </div>
-        </div>
-        <div className="col-md-4">
-          <div className="card p-4 border-0 shadow-sm bg-white text-center">
-            <h1 className="fw-bold text-success mb-0">{Math.round((totals.supervisor.entry / (totals.supervisor.target || 1)) * 100)}%</h1>
-            <div className="extra-small fw-bold text-muted">SUPERVISOR COMPLETION</div>
-          </div>
         </div>
       </div>
     </div>
